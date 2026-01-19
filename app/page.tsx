@@ -15,9 +15,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Users, UserCheck, Building2, CalendarDays, ArrowRight, Car } from 'lucide-react'; // ← Added Car icon
+import { Users, UserCheck, Building2, CalendarDays, ArrowRight, Car as CarIcon } from 'lucide-react';
 import Link from 'next/link';
 import User from './models/User';
+import Car from "@/lib/models/Car";
+
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +31,7 @@ export default async function AdminDashboard() {
 
   await connectDB();
 
-  // Get stats
+  // Get user stats
   const totalUsers = await User.countDocuments();
   const recentUsers = await User.find({})
     .sort({ createdAt: -1 })
@@ -38,6 +40,10 @@ export default async function AdminDashboard() {
 
   const individualCount = await User.countDocuments({ isCorporate: false });
   const corporateCount = await User.countDocuments({ isCorporate: true });
+
+  // NEW: Get car stats
+  const totalCars = await Car.countDocuments();
+  const availableCars = await Car.countDocuments({ status: 'Available' });
 
   return (
     <div className="container mx-auto py-10 px-4 sm:px-6 lg:px-8">
@@ -96,21 +102,22 @@ export default async function AdminDashboard() {
           </CardContent>
         </Card>
 
+        {/* REPLACED: Now shows car stats instead of "Recent" */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Recent</CardTitle>
-            <CalendarDays className="h-5 w-5 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Fleet</CardTitle>
+            <CarIcon className="h-5 w-5 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{recentUsers.length}</div>
+            <div className="text-2xl font-bold">{availableCars}</div>
             <p className="text-xs text-muted-foreground mt-1">
-              Last 5 registrations
+              Available / {totalCars} total cars
             </p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Recent Registrations */}
+      {/* Recent Registrations Table (KEPT UNCHANGED) */}
       <Card className="mb-10">
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
@@ -202,11 +209,10 @@ export default async function AdminDashboard() {
           </CardContent>
         </Card>
 
-        {/* NEW: Button to go to Cars page */}
         <Card className="hover:shadow-md transition-shadow">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Car className="h-5 w-5" />
+              <CarIcon className="h-5 w-5" />
               Vehicle Inventory
             </CardTitle>
           </CardHeader>

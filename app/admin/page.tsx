@@ -1,3 +1,5 @@
+
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // app/admin/page.tsx
 import { currentUser } from "@clerk/nextjs/server";
@@ -25,7 +27,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
-import { Trash2, AlertCircle, User as UserIcon } from "lucide-react";
+import { Trash2, AlertCircle, User as UserIcon, X, Home } from "lucide-react";
 import Link from "next/link";
 import User from "../models/User";
 import Car from "@/lib/models/Car";
@@ -91,7 +93,9 @@ export default async function AdminDashboard({
             .lean();
           if (car) {
             vehicle = {
-              name: `${car.make} ${car.modelName || ""}`.trim() || "Unknown Vehicle",
+              name:
+                `${car.make} ${car.modelName || ""}`.trim() ||
+                "Unknown Vehicle",
               registration: car.registration || "—",
             };
           }
@@ -101,14 +105,12 @@ export default async function AdminDashboard({
           ...user,
           vehicle,
         };
-      })
+      }),
     );
   } catch (err: any) {
     console.error("Admin dashboard error:", err);
     errorMessage = err.message || "Failed to connect to database";
   }
-
-  const totalPages = Math.ceil(totalUsers / ITEMS_PER_PAGE);
 
   // Server Action for deleting a user
   const deleteUserAction = async (id: string) => {
@@ -122,7 +124,7 @@ export default async function AdminDashboard({
       redirect("/admin?error=delete-failed");
     }
   };
-
+  
   return (
     <div className="container mx-auto py-10 px-4 sm:px-6 lg:px-8">
       {/* Header */}
@@ -142,6 +144,12 @@ export default async function AdminDashboard({
               {clerkUser.firstName} {clerkUser.lastName}
             </span>
           </div>
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/">
+              <Home className="h-4 w-4 mr-2" />
+              Back to Home
+            </Link>
+          </Button>
         </div>
       </div>
 
@@ -169,14 +177,25 @@ export default async function AdminDashboard({
         <>
           {/* Search */}
           <div className="mb-6">
-            <form method="GET" className="max-w-md">
+            <form method="GET" className="flex-1 flex items-center gap-2">
               <Input
                 type="text"
                 name="q"
                 placeholder="Search by name, organization, phone, or email..."
                 defaultValue={searchQuery}
-                className="w-full"
+                className="flex-1"
               />
+              {searchQuery && (
+                <Button
+                  type="submit"
+                  variant="ghost"
+                  size="icon"
+                  className="h-10 w-10"
+                  title="Clear search"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              )}
             </form>
           </div>
 
@@ -184,7 +203,9 @@ export default async function AdminDashboard({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[300px]">Name / Organization</TableHead>
+                  <TableHead className="w-[300px]">
+                    Name / Organization
+                  </TableHead>
                   <TableHead>Email</TableHead>
                   <TableHead>Phone</TableHead>
                   <TableHead>Type</TableHead>
@@ -202,7 +223,9 @@ export default async function AdminDashboard({
                       colSpan={9}
                       className="h-32 text-center text-muted-foreground"
                     >
-                      {searchQuery ? "No matching customers found" : "No customers registered yet"}
+                      {searchQuery
+                        ? "No matching customers found"
+                        : "No customers registered yet"}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -303,7 +326,7 @@ export default async function AdminDashboard({
                               <form
                                 action={deleteUserAction.bind(
                                   null,
-                                  user._id.toString()
+                                  user._id.toString(),
                                 )}
                               >
                                 <AlertDialogAction
@@ -327,11 +350,7 @@ export default async function AdminDashboard({
           {/* Pagination */}
           {totalUsers > 0 && (
             <div className="mt-6 flex items-center justify-between">
-              <Button
-                variant="outline"
-                asChild
-                disabled={currentPage === 1}
-              >
+              <Button variant="outline" asChild disabled={currentPage === 1}>
                 <Link
                   href={`/admin?page=${currentPage - 1}${
                     searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""
