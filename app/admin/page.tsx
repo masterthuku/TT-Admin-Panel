@@ -27,7 +27,9 @@ import {
 import { Trash2, AlertCircle, User as UserIcon } from "lucide-react";
 import Link from "next/link";
 import User from "../models/User";
+
 import { revalidatePath } from "next/cache";
+import Car from "@/lib/models/Car";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +48,29 @@ export default async function AdminDashboard() {
   try {
     await connectDB();
     users = await User.find({}).sort({ createdAt: -1 }).lean().exec();
+
+    // Enrich users with vehicle info
+    users = await Promise.all(
+      users.map(async (user: any) => {
+        let vehicle = null;
+        if (user.selectedCar) {
+          const car = await Car.findById(user.selectedCar)
+            .select('make modelName registration')
+            .lean();
+          if (car) {
+            vehicle = {
+              name: `${car.make} ${car.modelName || ''}`.trim() || 'Unknown Vehicle',
+              registration: car.registration || '—',
+            };
+          }
+        }
+
+        return {
+          ...user,
+          vehicle,
+        };
+      })
+    );
   } catch (err: any) {
     console.error("Admin dashboard error:", err);
     errorMessage = err.message || "Failed to connect to database";
@@ -60,10 +85,9 @@ export default async function AdminDashboard() {
       await User.findByIdAndDelete(id);
 
       // Redirect to same page → forces fresh data fetch
-      revalidatePath("/admin"); // Optional: tells Next.js to revalidate this path
+      revalidatePath("/admin");
     } catch (error) {
       console.error("Delete failed:", error);
-      // Optional: redirect with error query param if you want to show message
       redirect("/admin?error=delete-failed");
     }
   };
@@ -87,9 +111,6 @@ export default async function AdminDashboard() {
               {clerkUser.firstName} {clerkUser.lastName}
             </span>
           </div>
-          {/* Clerk User Button - Profile & Sign Out */}
-          {/* Uncomment when you want to add it */}
-          {/* <UserButton afterSignOutUrl="/" /> */}
         </div>
       </div>
 
@@ -114,7 +135,7 @@ export default async function AdminDashboard() {
 
       {/* Main Content */}
       {!errorMessage && (
-        <div className="rounded-lg border bg-white shadow-sm">
+        <div className="rounded-lg border bg-white shadow-sm overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
@@ -122,6 +143,9 @@ export default async function AdminDashboard() {
                 <TableHead>Email</TableHead>
                 <TableHead>Phone</TableHead>
                 <TableHead>Type</TableHead>
+                <TableHead>Vehicle Booked</TableHead>
+                <TableHead>Pickup Date & Time</TableHead>
+                <TableHead>Return Date & Time</TableHead>
                 <TableHead>Registered</TableHead>
                 <TableHead className="text-right pr-6">Actions</TableHead>
               </TableRow>
@@ -130,7 +154,7 @@ export default async function AdminDashboard() {
               {users.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={6}
+                    colSpan={9}
                     className="h-32 text-center text-muted-foreground"
                   >
                     No customers registered yet
@@ -152,7 +176,7 @@ export default async function AdminDashboard() {
                             }`.trim() || "Unnamed"}
                       </div>
                     </TableCell>
-                    <TableCell>{user.email}</TableCell>
+                    <TableCell>{user.email || '—'}</TableCell>
                     <TableCell>{user.phone}</TableCell>
                     <TableCell>
                       <span
@@ -165,6 +189,43 @@ export default async function AdminDashboard() {
                         {user.isCorporate ? "Corporate" : "Individual"}
                       </span>
                     </TableCell>
+
+                    {/* New: Vehicle Booked */}
+                    <TableCell className="font-medium">
+                      {user.vehicle?.name || '—'}
+                      {user.vehicle?.registration && (
+                        <span className="text-xs text-muted-foreground block">
+                          {user.vehicle.registration}
+                        </span>
+                      )}
+                    </TableCell>
+
+                    {/* New: Pickup Date & Time */}
+                    <TableCell>
+                      {user.pickupDate
+                        ? new Date(user.pickupDate).toLocaleString('en-GB', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '—'}
+                    </TableCell>
+
+                    {/* New: Return Date & Time */}
+                    <TableCell>
+                      {user.returnDate
+                        ? new Date(user.returnDate).toLocaleString('en-GB', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '—'}
+                    </TableCell>
+
                     <TableCell>
                       {new Date(user.createdAt).toLocaleDateString("en-GB", {
                         day: "numeric",
@@ -172,6 +233,7 @@ export default async function AdminDashboard() {
                         year: "numeric",
                       })}
                     </TableCell>
+
                     <TableCell className="text-right space-x-2">
                       <Button variant="outline" size="sm" asChild>
                         <Link href={`/admin/${user._id.toString()}`}>

@@ -15,7 +15,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Users, UserCheck, Building2, CalendarDays, ArrowRight } from 'lucide-react';
+import { Users, UserCheck, Building2, CalendarDays, ArrowRight, Car } from 'lucide-react'; // ← Added Car icon
 import Link from 'next/link';
 import User from './models/User';
 
@@ -197,6 +197,26 @@ export default async function AdminDashboard() {
             <Button asChild>
               <Link href="/admin">
                 Go to Customers List
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* NEW: Button to go to Cars page */}
+        <Card className="hover:shadow-md transition-shadow">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Car className="h-5 w-5" />
+              Vehicle Inventory
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-muted-foreground mb-4">
+              View, manage, and update vehicle status
+            </p>
+            <Button asChild>
+              <Link href="/admin/cars">
+                Go to Cars Page
               </Link>
             </Button>
           </CardContent>

@@ -18,7 +18,6 @@ export interface IUser extends Document {
   photoUrl?: string;
   residentialAddress?: string;
   workAddress?: string;
-  kraPin?: string;
 }
 
 const UserSchema: Schema = new Schema({
@@ -39,7 +38,6 @@ const UserSchema: Schema = new Schema({
   photoUrl: { type: String },
   residentialAddress: { type: String },
   workAddress: { type: String },
-  kraPin: { type: String },
 }, { timestamps: true });
 
 export default mongoose.models.User || mongoose.model<IUser>('User', UserSchema);
