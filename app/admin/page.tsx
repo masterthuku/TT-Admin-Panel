@@ -24,43 +24,75 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
 import { Trash2, AlertCircle, User as UserIcon } from "lucide-react";
 import Link from "next/link";
 import User from "../models/User";
-
-import { revalidatePath } from "next/cache";
 import Car from "@/lib/models/Car";
+import { revalidatePath } from "next/cache";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminDashboard() {
-  // 1. Check authentication
-  const clerkUser = await currentUser();
+const ITEMS_PER_PAGE = 10;
 
+export default async function AdminDashboard({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; page?: string }>;
+}) {
+  const clerkUser = await currentUser();
   if (!clerkUser) {
     redirect("/sign-in");
   }
 
-  // 2. Fetch data with proper error handling
+  // Await searchParams (it's a Promise)
+  const params = await searchParams;
+  const searchQuery = params.q?.trim() || "";
+  const currentPage = Number(params.page) || 1;
+  const skip = (currentPage - 1) * ITEMS_PER_PAGE;
+
   let users: any[] = [];
+  let totalUsers = 0;
   let errorMessage: string | null = null;
 
   try {
     await connectDB();
-    users = await User.find({}).sort({ createdAt: -1 }).lean().exec();
 
-    // Enrich users with vehicle info
+    // Build search filter
+    const filter: any = {};
+    if (searchQuery) {
+      filter.$or = [
+        { firstName: { $regex: searchQuery, $options: "i" } },
+        { lastName: { $regex: searchQuery, $options: "i" } },
+        { organizationName: { $regex: searchQuery, $options: "i" } },
+        { phone: { $regex: searchQuery, $options: "i" } },
+        { email: { $regex: searchQuery, $options: "i" } },
+      ];
+    }
+
+    // Total count for pagination
+    totalUsers = await User.countDocuments(filter);
+
+    // Fetch paginated users
+    users = await User.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(ITEMS_PER_PAGE)
+      .lean()
+      .exec();
+
+    // Enrich with vehicle info
     users = await Promise.all(
       users.map(async (user: any) => {
         let vehicle = null;
         if (user.selectedCar) {
           const car = await Car.findById(user.selectedCar)
-            .select('make modelName registration')
+            .select("make modelName registration")
             .lean();
           if (car) {
             vehicle = {
-              name: `${car.make} ${car.modelName || ''}`.trim() || 'Unknown Vehicle',
-              registration: car.registration || '—',
+              name: `${car.make} ${car.modelName || ""}`.trim() || "Unknown Vehicle",
+              registration: car.registration || "—",
             };
           }
         }
@@ -76,15 +108,14 @@ export default async function AdminDashboard() {
     errorMessage = err.message || "Failed to connect to database";
   }
 
+  const totalPages = Math.ceil(totalUsers / ITEMS_PER_PAGE);
+
   // Server Action for deleting a user
   const deleteUserAction = async (id: string) => {
     "use server";
-
     try {
       await connectDB();
       await User.findByIdAndDelete(id);
-
-      // Redirect to same page → forces fresh data fetch
       revalidatePath("/admin");
     } catch (error) {
       console.error("Delete failed:", error);
@@ -135,149 +166,202 @@ export default async function AdminDashboard() {
 
       {/* Main Content */}
       {!errorMessage && (
-        <div className="rounded-lg border bg-white shadow-sm overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[300px]">Name / Organization</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Phone</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Vehicle Booked</TableHead>
-                <TableHead>Pickup Date & Time</TableHead>
-                <TableHead>Return Date & Time</TableHead>
-                <TableHead>Registered</TableHead>
-                <TableHead className="text-right pr-6">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {users.length === 0 ? (
+        <>
+          {/* Search */}
+          <div className="mb-6">
+            <form method="GET" className="max-w-md">
+              <Input
+                type="text"
+                name="q"
+                placeholder="Search by name, organization, phone, or email..."
+                defaultValue={searchQuery}
+                className="w-full"
+              />
+            </form>
+          </div>
+
+          <div className="rounded-lg border bg-white shadow-sm overflow-x-auto">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell
-                    colSpan={9}
-                    className="h-32 text-center text-muted-foreground"
-                  >
-                    No customers registered yet
-                  </TableCell>
+                  <TableHead className="w-[300px]">Name / Organization</TableHead>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Phone</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Vehicle Booked</TableHead>
+                  <TableHead>Pickup Date & Time</TableHead>
+                  <TableHead>Return Date & Time</TableHead>
+                  <TableHead>Registered</TableHead>
+                  <TableHead className="text-right pr-6">Actions</TableHead>
                 </TableRow>
-              ) : (
-                users.map((user: any) => (
-                  <TableRow
-                    key={user._id.toString()}
-                    className="hover:bg-gray-50"
-                  >
-                    <TableCell className="font-medium">
-                      <div className="flex items-center gap-2">
-                        <UserIcon className="h-4 w-4 text-muted-foreground" />
-                        {user.isCorporate
-                          ? user.organizationName || "Unnamed Organization"
-                          : `${user.firstName || ""} ${
-                              user.lastName || ""
-                            }`.trim() || "Unnamed"}
-                      </div>
-                    </TableCell>
-                    <TableCell>{user.email || '—'}</TableCell>
-                    <TableCell>{user.phone}</TableCell>
-                    <TableCell>
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                          user.isCorporate
-                            ? "bg-blue-100 text-blue-800"
-                            : "bg-green-100 text-green-800"
-                        }`}
-                      >
-                        {user.isCorporate ? "Corporate" : "Individual"}
-                      </span>
-                    </TableCell>
-
-                    {/* New: Vehicle Booked */}
-                    <TableCell className="font-medium">
-                      {user.vehicle?.name || '—'}
-                      {user.vehicle?.registration && (
-                        <span className="text-xs text-muted-foreground block">
-                          {user.vehicle.registration}
-                        </span>
-                      )}
-                    </TableCell>
-
-                    {/* New: Pickup Date & Time */}
-                    <TableCell>
-                      {user.pickupDate
-                        ? new Date(user.pickupDate).toLocaleString('en-GB', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : '—'}
-                    </TableCell>
-
-                    {/* New: Return Date & Time */}
-                    <TableCell>
-                      {user.returnDate
-                        ? new Date(user.returnDate).toLocaleString('en-GB', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : '—'}
-                    </TableCell>
-
-                    <TableCell>
-                      {new Date(user.createdAt).toLocaleDateString("en-GB", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </TableCell>
-
-                    <TableCell className="text-right space-x-2">
-                      <Button variant="outline" size="sm" asChild>
-                        <Link href={`/admin/${user._id.toString()}`}>
-                          View Details
-                        </Link>
-                      </Button>
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button variant="destructive" size="icon">
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              This will permanently delete the customer.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <form
-                              action={deleteUserAction.bind(
-                                null,
-                                user._id.toString()
-                              )}
-                            >
-                              <AlertDialogAction
-                                type="submit"
-                                className="bg-red-600 hover:bg-red-700"
-                              >
-                                Delete
-                              </AlertDialogAction>
-                            </form>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
+              </TableHeader>
+              <TableBody>
+                {users.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={9}
+                      className="h-32 text-center text-muted-foreground"
+                    >
+                      {searchQuery ? "No matching customers found" : "No customers registered yet"}
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
+                ) : (
+                  users.map((user: any) => (
+                    <TableRow
+                      key={user._id.toString()}
+                      className="hover:bg-gray-50"
+                    >
+                      <TableCell className="font-medium">
+                        <div className="flex items-center gap-2">
+                          <UserIcon className="h-4 w-4 text-muted-foreground" />
+                          {user.isCorporate
+                            ? user.organizationName || "Unnamed Organization"
+                            : `${user.firstName || ""} ${
+                                user.lastName || ""
+                              }`.trim() || "Unnamed"}
+                        </div>
+                      </TableCell>
+                      <TableCell>{user.email || "—"}</TableCell>
+                      <TableCell>{user.phone}</TableCell>
+                      <TableCell>
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                            user.isCorporate
+                              ? "bg-blue-100 text-blue-800"
+                              : "bg-green-100 text-green-800"
+                          }`}
+                        >
+                          {user.isCorporate ? "Corporate" : "Individual"}
+                        </span>
+                      </TableCell>
+
+                      {/* Vehicle Booked */}
+                      <TableCell className="font-medium">
+                        {user.vehicle?.name || "—"}
+                        {user.vehicle?.registration && (
+                          <span className="text-xs text-muted-foreground block">
+                            {user.vehicle.registration}
+                          </span>
+                        )}
+                      </TableCell>
+
+                      {/* Pickup Date & Time */}
+                      <TableCell>
+                        {user.pickupDate
+                          ? new Date(user.pickupDate).toLocaleString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : "—"}
+                      </TableCell>
+
+                      {/* Return Date & Time */}
+                      <TableCell>
+                        {user.returnDate
+                          ? new Date(user.returnDate).toLocaleString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : "—"}
+                      </TableCell>
+
+                      <TableCell>
+                        {new Date(user.createdAt).toLocaleDateString("en-GB", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </TableCell>
+
+                      <TableCell className="text-right space-x-2">
+                        <Button variant="outline" size="sm" asChild>
+                          <Link href={`/admin/${user._id.toString()}`}>
+                            View Details
+                          </Link>
+                        </Button>
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button variant="destructive" size="icon">
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                This will permanently delete the customer.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancel</AlertDialogCancel>
+                              <form
+                                action={deleteUserAction.bind(
+                                  null,
+                                  user._id.toString()
+                                )}
+                              >
+                                <AlertDialogAction
+                                  type="submit"
+                                  className="bg-red-600 hover:bg-red-700"
+                                >
+                                  Delete
+                                </AlertDialogAction>
+                              </form>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          {/* Pagination */}
+          {totalUsers > 0 && (
+            <div className="mt-6 flex items-center justify-between">
+              <Button
+                variant="outline"
+                asChild
+                disabled={currentPage === 1}
+              >
+                <Link
+                  href={`/admin?page=${currentPage - 1}${
+                    searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""
+                  }`}
+                >
+                  Previous
+                </Link>
+              </Button>
+
+              <span className="text-sm text-muted-foreground">
+                Page {currentPage} of {Math.ceil(totalUsers / ITEMS_PER_PAGE)} (
+                {totalUsers} total)
+              </span>
+
+              <Button
+                variant="outline"
+                asChild
+                disabled={currentPage >= Math.ceil(totalUsers / ITEMS_PER_PAGE)}
+              >
+                <Link
+                  href={`/admin?page=${currentPage + 1}${
+                    searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""
+                  }`}
+                >
+                  Next
+                </Link>
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
